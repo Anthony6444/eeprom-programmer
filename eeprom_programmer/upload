@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Compile and upload eeprom_programmer.ino to the Nano.
+#
+# Usage:
+#   ./upload          compile + upload
+#   ./upload -m       compile + upload, then open the serial monitor
+#   PORT=/dev/ttyUSB1 ./upload      override port autodetection
+
+set -euo pipefail
+
+FQBN="arduino:avr:nano:cpu=atmega328old"
+BAUD=115200
+SKETCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+monitor=false
+[[ "${1:-}" == "-m" || "${1:-}" == "--monitor" ]] && monitor=true
+
+# Pick the port: $PORT if set, else the first USB/ACM serial device.
+if [[ -n "${PORT:-}" ]]; then
+    port="$PORT"
+else
+    port="$(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | head -n1 || true)"
+    if [[ -z "$port" ]]; then
+        echo "error: no serial device found (/dev/ttyUSB* or /dev/ttyACM*)." >&2
+        echo "       is the Nano plugged in? set PORT=... to override." >&2
+        exit 1
+    fi
+fi
+
+if [[ ! -w "$port" ]]; then
+    echo "error: $port is not writable. are you in the 'dialout' group?" >&2
+    echo "       check with: groups" >&2
+    exit 1
+fi
+
+echo ">>> compiling $(basename "$SKETCH_DIR")"
+arduino-cli compile -b "$FQBN" "$SKETCH_DIR"
+
+echo ">>> uploading to $port"
+arduino-cli upload -b "$FQBN" -p "$port" "$SKETCH_DIR"
+
+echo ">>> done"
+
+if $monitor; then
+    echo ">>> monitoring $port at $BAUD (ctrl-c to quit)"
+    exec arduino-cli monitor -p "$port" -c "baudrate=$BAUD"
+fi
